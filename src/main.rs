@@ -44,11 +44,11 @@ async fn get(id: usize, key: String) -> Result<String> {
 
     let tx = shards
         .get(shard_key)
-        .ok_or_else((|| anyhow!("not able to fetch the index tx")))?;
+        .ok_or_else(|| anyhow!("not able to fetch the index tx"))?;
 
     tx.send(req)
         .await
-        .map_err(|e| anyhow!("value of error while submiting the request is {}", e));
+        .map_err(|e| anyhow!("value of error while submiting the request is {}", e))?;
 
     match rrx.await.context("waiting for response of get request")? {
         Response::Value(Some(v)) => Ok(v),
@@ -68,7 +68,7 @@ async fn set(id: usize, key: String, value: String) -> Result<()> {
 
     let tx = shards
         .get(shard_key)
-        .ok_or_else((|| anyhow!("not able to fetch the channel index tx")))?;
+        .ok_or_else(|| anyhow!("not able to fetch the channel index tx"))?;
 
     let req = Request {
         cmd: Command::Put(key, value),
@@ -77,7 +77,7 @@ async fn set(id: usize, key: String, value: String) -> Result<()> {
 
     tx.send(req)
         .await
-        .map_err(|e| anyhow!("value of error while submiting the request is {}", e));
+        .map_err(|e| anyhow!("value of error while submiting the request is {}", e))?;
 
     match rrx.await.context("waiting for response of set request") {
         Ok(Response::Ok) => Ok(()),
@@ -92,7 +92,7 @@ async fn worker(channel: &mut mpsc::Receiver<Request>) {
         match req.cmd {
             Command::Get(key) => {
                 let val = store.get(&key).cloned();
-                req.resp.send(Response::Value(val));
+                let _ = req.resp.send(Response::Value(val));
             }
             Command::Put(key, value) => {
                 store.insert(key, value);
@@ -100,6 +100,29 @@ async fn worker(channel: &mut mpsc::Receiver<Request>) {
             }
         }
     }
+}
+
+fn init() -> Result<()> {
+    let shard_count = 64;
+
+    // initialize shard workers
+    let mut shards = Vec::new();
+
+    for _ in 0..shard_count {
+        let (tx, mut rx) = mpsc::channel::<Request>(10000);
+
+        tokio::spawn(async move {
+            worker(&mut rx).await;
+        });
+
+        shards.push(tx);
+    }
+
+    SHARDS
+        .set(shards)
+        .map_err(|_| anyhow!("failed to initialize shards"))?;
+
+    Ok(())
 }
 
 // #[tokio::main]
@@ -145,24 +168,7 @@ use std::time::Instant;
 
 #[tokio::main(flavor = "multi_thread")]
 async fn main() -> Result<()> {
-    let shard_count = 64;
-
-    // initialize shard workers
-    let mut shards = Vec::new();
-
-    for _ in 0..shard_count {
-        let (tx, mut rx) = mpsc::channel::<Request>(10000);
-
-        tokio::spawn(async move {
-            worker(&mut rx).await;
-        });
-
-        shards.push(tx);
-    }
-
-    SHARDS
-        .set(shards)
-        .map_err(|_| anyhow!("failed to initialize shards"))?;
+    init()?;
 
     // benchmark parameters
     let workers = 100;
