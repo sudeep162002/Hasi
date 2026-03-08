@@ -1,10 +1,12 @@
 use crate::engine::{get, init, set};
 use anyhow::{Result, anyhow};
 use std::result::Result::{Err, Ok};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::io::{AsyncWriteExt, Interest};
 use tokio::net::{TcpListener, TcpStream};
 
+static REQ_ID: AtomicUsize = AtomicUsize::new(0);
 async fn handle_connection(stream: TcpStream) -> Result<()> {
     let (reader, mut writer) = stream.into_split();
 
@@ -14,7 +16,7 @@ async fn handle_connection(stream: TcpStream) -> Result<()> {
 
     loop {
         line.clear();
-
+        let req_id = REQ_ID.fetch_add(1, Ordering::Relaxed);
         let _ = reader.read_line(&mut line).await?;
         let chunk: Vec<&str> = line.trim().split_whitespace().collect();
 
@@ -30,7 +32,7 @@ async fn handle_connection(stream: TcpStream) -> Result<()> {
 
                 let key: String = chunk[1].to_string();
 
-                match get(0, key).await {
+                match get(req_id, key).await {
                     Ok(v) => {
                         writer.write_all(format!("{}\n", v).as_bytes()).await?;
                     }
@@ -48,7 +50,7 @@ async fn handle_connection(stream: TcpStream) -> Result<()> {
                 let key = chunk[1].to_string();
                 let value = chunk[2].to_string();
 
-                set(0, key, value).await?;
+                set(req_id, key, value).await?;
 
                 writer.write_all(b"OK\n").await?;
             }
