@@ -36,7 +36,7 @@ async fn get(id: usize, key: String) -> Result<String> {
         resp: rtx,
     };
 
-    let shard_key = id % 8;
+    let shard_key = id % 64;
 
     let shards = SHARDS
         .get()
@@ -60,7 +60,7 @@ async fn get(id: usize, key: String) -> Result<String> {
 async fn set(id: usize, key: String, value: String) -> Result<()> {
     let (rtx, rrx) = oneshot::channel();
 
-    let shard_key = id % 8;
+    let shard_key = id % 64;
 
     let shards = SHARDS
         .get()
@@ -145,7 +145,7 @@ use std::time::Instant;
 
 #[tokio::main(flavor = "multi_thread")]
 async fn main() -> Result<()> {
-    let shard_count = 8;
+    let shard_count = 64;
 
     // initialize shard workers
     let mut shards = Vec::new();
