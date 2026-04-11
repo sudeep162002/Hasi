@@ -2,6 +2,7 @@ use crate::engine::worker::worker;
 use anyhow::{Context, Result, anyhow};
 use std::sync::OnceLock;
 use tokio::sync::{mpsc, oneshot};
+use crate::aof::aof::{commit, Aof, replay};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
@@ -81,7 +82,7 @@ pub async fn set(id: usize, key: String, value: String) -> Result<()> {
     }
 }
 
-pub fn init() -> Result<()> {
+pub async fn init() -> Result<()> {
     let shard_count = 64;
 
     let mut shards = Vec::with_capacity(shard_count);
@@ -97,6 +98,11 @@ pub fn init() -> Result<()> {
     SHARDS
         .set(shards)
         .map_err(|_| anyhow!("shards already initialized"))?;
+
+
+    println!("Starting AOF replay");
+    replay().await?;
+    println!("Completed AOF replay");
 
     Ok(())
 }

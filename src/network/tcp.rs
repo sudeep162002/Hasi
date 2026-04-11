@@ -1,4 +1,5 @@
 use crate::engine::{get, init, set};
+use crate::aof::aof::{commit, Aof};
 use anyhow::{Result, anyhow};
 use std::result::Result::{Err, Ok};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -36,7 +37,8 @@ async fn handle_connection(stream: TcpStream) -> Result<()> {
                     Ok(v) => {
                         writer.write_all(format!("{}\n", v).as_bytes()).await?;
                     }
-                    Err(_) => {
+                    Err(e) => {
+                        eprintln!("GET error: {:?}", e);
                         writer.write_all(b"NULL\n").await?;
                     }
                 }
@@ -49,6 +51,12 @@ async fn handle_connection(stream: TcpStream) -> Result<()> {
 
                 let key = chunk[1].to_string();
                 let value = chunk[2].to_string();
+
+                let aof_entry = Aof::new(&key,&value);
+
+                tokio::spawn(async move {
+                    let _ = commit(&aof_entry).await;
+                });
 
                 set(req_id, key, value).await?;
 

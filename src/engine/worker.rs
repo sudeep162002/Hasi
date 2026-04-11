@@ -14,6 +14,7 @@ pub async fn worker(mut channel: mpsc::Receiver<Request>) {
 
             Command::Put(key, value) => {
                 store.insert(key, value);
+                let val = store.get("top").cloned();
                 let _ = req.resp.send(Response::Ok);
             }
         }
