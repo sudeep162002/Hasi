@@ -2,6 +2,8 @@ use crate::engine::worker::worker;
 use anyhow::{Context, Result, anyhow};
 use std::sync::OnceLock;
 use tokio::sync::{mpsc, oneshot};
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 
 #[derive(Debug)]
 pub enum Command {
@@ -23,8 +25,16 @@ pub struct Request {
 
 static SHARDS: OnceLock<Vec<mpsc::Sender<Request>>> = OnceLock::new();
 
+fn hash_string(s: &String) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    s.hash(&mut hasher);
+    hasher.finish()
+}
+
 pub async fn get(id: usize, key: String) -> Result<String> {
     let (rtx, rrx) = oneshot::channel();
+
+    let key_hash = hash_string(&key);
 
     let req = Request {
         cmd: Command::Get(key),
@@ -35,7 +45,8 @@ pub async fn get(id: usize, key: String) -> Result<String> {
         .get()
         .ok_or_else(|| anyhow!("engine not initialized"))?;
 
-    let shard = id % shards.len();
+
+    let shard = (key_hash % shards.len() as u64) as usize;
 
     shards[shard].send(req).await?;
 
@@ -49,6 +60,8 @@ pub async fn get(id: usize, key: String) -> Result<String> {
 pub async fn set(id: usize, key: String, value: String) -> Result<()> {
     let (rtx, rrx) = oneshot::channel();
 
+    let key_hash = hash_string(&key);
+
     let req = Request {
         cmd: Command::Put(key, value),
         resp: rtx,
@@ -58,7 +71,7 @@ pub async fn set(id: usize, key: String, value: String) -> Result<()> {
         .get()
         .ok_or_else(|| anyhow!("engine not initialized"))?;
 
-    let shard = id % shards.len();
+    let shard = (key_hash % shards.len() as u64) as usize;
 
     shards[shard].send(req).await?;
 
